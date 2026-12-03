@@ -19,9 +19,15 @@ identity_provider_scim_groups
 [
   {
     v: 2,
-    key: { connectionId: 1, displayName: 1 },
-    name: 'identity_provider_scim_groups_connection_name_unique',
+    key: { connectionId: 1, externalId: 1 },
+    name: 'identity_provider_scim_groups_connection_external_unique',
     unique: true,
+    partialFilterExpression: { externalId: { '$exists': true } }
+  },
+  {
+    v: 2,
+    key: { connectionId: 1, displayName: 1 },
+    name: 'identity_provider_scim_groups_connection_name',
     collation: { locale: 'en', strength: 2 }
   },
   { v: 2, key: { connectionId: 1, members: 1 }, name: 'identity_provider_scim_groups_connection_members' }
