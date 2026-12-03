@@ -894,7 +894,8 @@ proofs; its TTL index on `expiresAt` removes them once expired. SCIM
 provisioning finds a connection by its token hash (unique), keeps its people
 in `identity_provider_scim_users` (unique per connection by external id and
 by user name ignoring case; invitations looked up) and its groups in
-`identity_provider_scim_groups` (unique display name; member lookups).
+`identity_provider_scim_groups` (unique per connection by external id;
+display names may repeat and are looked up ignoring case; member lookups).
 Create them before deploying the Hub API identity provider routes:
 
 ```sh

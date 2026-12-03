@@ -752,7 +752,7 @@ func TestIdentityProvidersIndexFileDeclaresUniqueContracts(t *testing.T) {
 		t.Fatalf("loadCanonicalIndexSpecsFromFile: %v", err)
 	}
 	if len(canonical) != 5 || len(canonical["identity_provider_connections"]) != 2 || len(canonical["identity_links"]) != 3 || len(canonical["identity_sign_ins"]) != 1 ||
-		len(canonical["identity_provider_scim_users"]) != 3 || len(canonical["identity_provider_scim_groups"]) != 2 {
+		len(canonical["identity_provider_scim_users"]) != 3 || len(canonical["identity_provider_scim_groups"]) != 3 {
 		t.Fatalf("collections = %#v", canonical)
 	}
 	// Connection names compare ignoring case within an organisation.
@@ -780,8 +780,13 @@ func TestIdentityProvidersIndexFileDeclaresUniqueContracts(t *testing.T) {
 	if name := findSpecByKey(t, canonical["identity_provider_scim_users"], "connectionId:1.userName:1"); !name.Unique || !reflect.DeepEqual(name.Collation, &IndexCollation{Locale: "en", Strength: 2}) {
 		t.Fatalf("SCIM user name spec = %#v", name)
 	}
-	if group := findSpecByKey(t, canonical["identity_provider_scim_groups"], "connectionId:1.displayName:1"); !group.Unique {
-		t.Fatalf("SCIM group spec = %#v", group)
+	// SCIM groups are unique per connection by external id (when sent);
+	// display names may repeat and are looked up ignoring case.
+	if external := findSpecByKey(t, canonical["identity_provider_scim_groups"], "connectionId:1.externalId:1"); !external.Unique || external.PartialFilterExpression == nil {
+		t.Fatalf("SCIM group external id spec = %#v", external)
+	}
+	if name := findSpecByKey(t, canonical["identity_provider_scim_groups"], "connectionId:1.displayName:1"); name.Unique || !reflect.DeepEqual(name.Collation, &IndexCollation{Locale: "en", Strength: 2}) {
+		t.Fatalf("SCIM group name spec = %#v", name)
 	}
 	// Pending sign-ins expire on their own.
 	if spec := findSpecByKey(t, canonical["identity_sign_ins"], "expiresAt:1"); spec.ExpireAfterSeconds == nil || *spec.ExpireAfterSeconds != 0 {
