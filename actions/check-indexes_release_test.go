@@ -29,7 +29,7 @@ var productionReleases = []struct {
 		absent: []string{"teams", "team_members", "role_assignments"},
 	},
 	{
-		version: "production-2026-12-07",
+		version: "production-2026-12-18",
 		contracts: []string{
 			"migration-hub-channels-20-10-2026",
 			"migration-hub-media-forwardable-26-10-2026",
