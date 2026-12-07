@@ -13,6 +13,9 @@ var productionReleases = []struct {
 	version string
 	// contracts are the migration-hub contracts the release must contain.
 	contracts []string
+	// indexes are named indexes the release must declare that no migration
+	// contract carries (service-built indexes), by collection.
+	indexes map[string][]string
 	// absent are collections whose indexes ship after the release.
 	absent []string
 }{
@@ -24,6 +27,23 @@ var productionReleases = []struct {
 			"migration-hub-audit-export-cursor-02-11-2026",
 		},
 		absent: []string{"teams", "team_members", "role_assignments"},
+	},
+	{
+		version: "production-2026-12-07",
+		contracts: []string{
+			"migration-hub-channels-20-10-2026",
+			"migration-hub-media-forwardable-26-10-2026",
+			"migration-hub-audit-export-cursor-02-11-2026",
+			"migration-hub-rbac-teams-05-11-2026",
+			"migration-hub-rbac-roles-invitations-16-11-2026",
+			"migration-hub-identity-providers-25-11-2026",
+		},
+		indexes: map[string][]string{
+			"tasks": {
+				"tasks_export_superseded_zips_superseded_at",
+				"tasks_export_pending_forwards_until",
+			},
+		},
 	},
 }
 
@@ -51,6 +71,20 @@ func TestProductionIndexFiles(t *testing.T) {
 						if !found {
 							t.Errorf("%s: %s.%s missing", contractVersion, coll, spec.Name)
 						}
+					}
+				}
+			}
+			for coll, names := range release.indexes {
+				for _, name := range names {
+					found := false
+					for _, candidate := range specs[coll] {
+						if candidate.Name == name {
+							found = true
+							break
+						}
+					}
+					if !found {
+						t.Errorf("%s.%s missing", coll, name)
 					}
 				}
 			}
