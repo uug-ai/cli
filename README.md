@@ -1180,13 +1180,16 @@ The adapter reports BSON field types/shapes and exact ordered coverage for
 
 ### Index snapshots
 
-`indexes/hub-19-10-2026.txt` is the full Hub database index set: the
+`indexes/hub-07-12-2026.txt` is the full Hub database index set: the
 16-09-2026 snapshot, every `migration-hub-*` contract since August, and the
 indexes Hub API and Hub Cleanup build at runtime. Where the service code
 supersedes a contract (unique `detections` run key, partial legacy
 `workflow_runs` retention indexes, device-scoped `live_segments`), the snapshot
 follows the code; `check-indexes_snapshot_test.go` lists those exceptions and
 fails when a new contract is not added to the snapshot.
+A snapshot file does not change once a cli release ships it: a new contract
+goes into a new dated snapshot, and the test points at it.
+`indexes/hub-19-10-2026.txt` is the set as released up to v1.2.39.
 `indexes/storage-19-10-2026.txt` is the same for the Vault storage database.
 
 ```sh
@@ -1195,7 +1198,7 @@ go run . -action check-indexes \
          -mongodb-destination-database Kerberos \
          -collections "" \
          -mode dry-run \
-         -index-version hub-19-10-2026
+         -index-version hub-07-12-2026
 ```
 
 Use `-mongodb-destination-database KerberosStorage -index-version
