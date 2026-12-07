@@ -18,13 +18,14 @@ spec:
           readOnlyRootFilesystem: true
           capabilities:
             drop: [ALL]
-        image: ghcr.io/uug-ai/cli:v1.2.15
+        # A cli release whose indexes/ folder holds the -index-version file below.
+        image: ghcr.io/uug-ai/cli:<version>
         command: ['/main', '-action', 'check-indexes',
           '-mongodb-uri', 'mongodb+srv://<username>:<password>@<host>/<database>?retryWrites=true&w=majority&appName=<appName>',
           '-mongodb-destination-database', 'Kerberos', # specify the target database
           '-collections', '', # comma separated list of collections to check (default empty for all)
           '-mode', 'dry-run', # or live to execute for real.
-          '-index-version', 'hub-19-10-2026',
+          '-index-version', '<index-version>', # an indexes/*.txt name without .txt, e.g. a production-<date> release pin
         ]
             
       restartPolicy: Never
