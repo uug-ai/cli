@@ -1186,9 +1186,13 @@ Use `-mongodb-destination-database KerberosStorage -index-version
 storage-19-10-2026` for the storage database.
 
 `indexes/production-<date>.txt` pins the Hub index set of one production
-release: the indexes its service versions need, without indexes added to
-`hub-19-10-2026` afterwards. Run a production check with
-`-index-version production-2026-11-18`.
+release: the indexes its service versions need, without indexes added to later
+Hub snapshots. Run a production check with the release's file,
+for example `-index-version production-2026-12-18`: the 334 indexes of
+`hub-19-10-2026` in v1.2.39, which is the `production-2026-11-18` set plus
+RBAC (teams, role assignments, organisation roles and invitations), identity
+providers and SCIM, and the export task indexes for superseded zips and
+pending edge Vault forwards.
 `check-indexes_release_test.go` lists the migration contracts each release file
 must contain and the collections it must leave out.
 
