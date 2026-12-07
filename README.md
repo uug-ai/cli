@@ -1142,6 +1142,22 @@ go run . -action check-indexes \
          -index-version migration-hub-notification-statistics-06-10-2026
 ```
 
+The analytics dashboard counts recordings per camera for one day from
+`analysis` when a camera filter is set. Its organisation branch needs a
+device + time index, otherwise a one-day read examines the organisation's whole
+analysis history. Install it before deploying the corresponding Hub API,
+preferably as an Atlas rolling index build because `analysis` is large and
+written for every recording:
+
+```sh
+go run . -action check-indexes \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database Kerberos \
+         -collections analysis \
+         -mode live \
+         -index-version migration-hub-analysis-recording-events-07-12-2026
+```
+
 `channels` is embedded configuration rather than a standalone collection,
 `settings` is platform-global, and the deprecated `sequences` collection is no
 longer written. They are explicit exclusions from organisation backfill rather
