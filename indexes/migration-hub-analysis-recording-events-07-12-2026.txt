@@ -1,0 +1,4 @@
+analysis
+[
+  { v: 2, key: { organisationId: 1, projectId: 1, deviceid: 1, timestamp: 1 }, name: 'organisationId_1_projectId_1_deviceid_1_timestamp_1' }
+]
