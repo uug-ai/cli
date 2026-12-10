@@ -170,7 +170,13 @@ case_media
   { v: 2, key: { task_id: 1, role: 1, created_at: 1 }, name: 'task_id_1_role_1_created_at_1' },
   { v: 2, key: { organisation_id: 1, status: 1 }, name: 'organisation_id_1_status_1' },
   { v: 2, key: { source_media_id: 1 }, name: 'source_media_id_1' },
-  { v: 2, key: { task_id: 1 }, name: 'task_id_1' }
+  { v: 2, key: { task_id: 1 }, name: 'task_id_1' },
+  {
+    v: 2,
+    key: { archive_pending: 1, archive_sent_at: 1 },
+    name: 'case_media_archive_pending',
+    partialFilterExpression: { archive_pending: true }
+  }
 ]
 case_shares
 [
@@ -1050,12 +1056,6 @@ tasks
     key: { 'export_pending_forwards.until': 1 },
     name: 'tasks_export_pending_forwards_until',
     partialFilterExpression: { 'export_pending_forwards.until': { '$type': 'date' } }
-  },
-  {
-    v: 2,
-    key: { archive_requested: 1 },
-    name: 'tasks_archive_requested',
-    partialFilterExpression: { archive_requested: true }
   }
 ]
 team_members
