@@ -1050,6 +1050,12 @@ tasks
     key: { 'export_pending_forwards.until': 1 },
     name: 'tasks_export_pending_forwards_until',
     partialFilterExpression: { 'export_pending_forwards.until': { '$type': 'date' } }
+  },
+  {
+    v: 2,
+    key: { archive_requested: 1 },
+    name: 'tasks_archive_requested',
+    partialFilterExpression: { archive_requested: true }
   }
 ]
 team_members
