@@ -42,6 +42,7 @@ var productionReleases = []struct {
 			"tasks": {
 				"tasks_export_superseded_zips_superseded_at",
 				"tasks_export_pending_forwards_until",
+				"tasks_archive_requested",
 			},
 		},
 	},
