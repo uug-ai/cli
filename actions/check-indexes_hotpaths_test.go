@@ -56,3 +56,19 @@ func TestNotificationStatisticsIndexFileDeclaresCoveringContract(t *testing.T) {
 		t.Fatalf("notification statistics index specs = %#v", canonical)
 	}
 }
+
+func TestAnalysisRecordingEventsIndexFileDeclaresDeviceTimeBounds(t *testing.T) {
+	path := filepath.Join("..", "indexes", "migration-hub-analysis-recording-events-07-12-2026.txt")
+	canonical, err := loadCanonicalIndexSpecsFromFile(path)
+	if err != nil {
+		t.Fatalf("loadCanonicalIndexSpecsFromFile: %v", err)
+	}
+
+	specs := canonical["analysis"]
+	if len(canonical) != 1 || len(specs) != 1 ||
+		normalizeKey(specs[0].Key) != "organisationId:1.projectId:1.deviceid:1.timestamp:1" ||
+		specs[0].Name != "organisationId_1_projectId_1_deviceid_1_timestamp_1" ||
+		specs[0].Unique {
+		t.Fatalf("analysis recording events index specs = %#v", canonical)
+	}
+}

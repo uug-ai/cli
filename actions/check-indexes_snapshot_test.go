@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const hubIndexSnapshot = "hub-19-10-2026"
+const hubIndexSnapshot = "hub-07-12-2026"
 
 // supersededContractIndexes lists migration contract indexes the Hub snapshot
 // intentionally replaces. Keys are "<file>/<collection>/<index name>".

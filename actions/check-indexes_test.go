@@ -726,7 +726,7 @@ func TestRBACRolesInvitationsIndexFileDeclaresUniqueContracts(t *testing.T) {
 	}
 
 	// The Hub snapshot holds the same contracts.
-	snapshot, err := loadCanonicalIndexSpecsFromFile(filepath.Join("..", "indexes", "hub-19-10-2026.txt"))
+	snapshot, err := loadCanonicalIndexSpecsFromFile(filepath.Join("..", "indexes", "hub-07-12-2026.txt"))
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -739,7 +739,7 @@ func TestRBACRolesInvitationsIndexFileDeclaresUniqueContracts(t *testing.T) {
 				}
 			}
 			if !found {
-				t.Errorf("hub-19-10-2026 lacks %s %#v", collection, spec)
+				t.Errorf("hub-07-12-2026 lacks %s %#v", collection, spec)
 			}
 		}
 	}
