@@ -1198,6 +1198,24 @@ case folder).
 `check-indexes_release_test.go` lists the migration contracts each release file
 must contain and the collections it must leave out.
 
+A production file covers only the Hub database. Check the Vault storage
+database of the same deployment with `storage-19-10-2026` as well, in
+particular when Vault runs without `MONGODB_INDEXES_ENABLED=true` and so
+creates no indexes itself. From Vault v1.7.27, every sign and delete request
+looks the file up by `filename` in `media` (also with the default
+`VAULT_STORAGE_AUTHZ=log`). Without an index that starts with `filename`
+(`media_filename_idx` or `filename_1_provider_1`), each of those requests scans
+the collection. To check only `media`:
+
+```sh
+go run . -action check-indexes \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database KerberosStorage \
+         -collections media \
+         -mode dry-run \
+         -index-version storage-19-10-2026
+```
+
 ### Vault to Hub Migration
 
 This tool migrates data from a Vault database to a Hub database.
