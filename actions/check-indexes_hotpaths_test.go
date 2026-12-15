@@ -56,3 +56,30 @@ func TestNotificationStatisticsIndexFileDeclaresCoveringContract(t *testing.T) {
 		t.Fatalf("notification statistics index specs = %#v", canonical)
 	}
 }
+
+func TestTasksMediaKeyIndexFileDeclaresBothOwnershipArms(t *testing.T) {
+	path := filepath.Join("..", "indexes", "migration-hub-tasks-media-key-15-12-2026.txt")
+	canonical, err := loadCanonicalIndexSpecsFromFile(path)
+	if err != nil {
+		t.Fatalf("loadCanonicalIndexSpecsFromFile: %v", err)
+	}
+
+	specs := canonical["tasks"]
+	if len(canonical) != 1 || len(specs) != 2 {
+		t.Fatalf("tasks media key index specs = %#v", canonical)
+	}
+	want := map[string]string{
+		"organisationId:1.projectId:1.media.metadata.key:1": "organisationId_1_projectId_1_media.metadata.key_1",
+		"user_id:1.projectId:1.media.metadata.key:1":        "user_id_1_projectId_1_media.metadata.key_1",
+	}
+	for _, spec := range specs {
+		name, ok := want[normalizeKey(spec.Key)]
+		if !ok || spec.Name != name || spec.Unique {
+			t.Fatalf("unexpected tasks index spec %#v", spec)
+		}
+		delete(want, normalizeKey(spec.Key))
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing tasks index specs: %v", want)
+	}
+}
