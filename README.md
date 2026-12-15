@@ -1142,6 +1142,21 @@ go run . -action check-indexes \
          -index-version migration-hub-notification-statistics-06-10-2026
 ```
 
+The analysis pipeline copies every recording's thumbnail and sprite onto the
+case (`tasks`) that holds it, matched by `media.metadata.key` inside the
+owner's scope. `tasks` only had owner + date indexes, so each copy walked the
+organisation's tasks (800 ms per recording in production). One index per
+ownership arm bounds that to the recording's own key:
+
+```sh
+go run . -action check-indexes \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database Kerberos \
+         -collections tasks \
+         -mode live \
+         -index-version migration-hub-tasks-media-key-15-12-2026
+```
+
 `channels` is embedded configuration rather than a standalone collection,
 `settings` is platform-global, and the deprecated `sequences` collection is no
 longer written. They are explicit exclusions from organisation backfill rather
