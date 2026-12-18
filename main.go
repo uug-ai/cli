@@ -21,6 +21,7 @@ func promptAction() string {
 		"projects-bootstrap",
 		"migrate-legacy-media",
 		"backfill-device-names",
+		"migrate-floor-plan-assets",
 		"audit-legacy-compat",
 		"generate-default-labels",
 		"check-indexes",
@@ -73,6 +74,8 @@ func main() {
 	mongodbPassword := flag.String("mongodb-password", "", "MongoDB Password")
 	queueName := flag.String("queue", "", "The queue used to transfer the data")
 	vaultUrl := flag.String("vault-url", "", "Vault API URL override (e.g. https://vault.example.com/api)")
+	vaultMongodbURI := flag.String("vault-mongodb-uri", "", "MongoDB URI of Vault's database, when it is on another cluster than Hub's (migrate-floor-plan-assets)")
+	assetsAccount := flag.String("assets-account", "", "Vault account name of the Hub assets account (migrate-floor-plan-assets)")
 	username := flag.String("username", "", "Specific username to target")
 	organisationId := flag.String("organisation-id", "", "Specific organisation/user ID to target")
 	authorizationMode := flag.String("authorization-mode", "", "Organisation authorization mode for organisations-authorization-mode: legacy, shadow or rbac")
@@ -356,6 +359,26 @@ func main() {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "backfill-device-names: %v\n", err)
 			os.Exit(actions.DeviceNamesBackfillExitCode(err))
+		}
+	case "migrate-floor-plan-assets":
+		err := actions.MigrateFloorPlanAssets(actions.FloorPlanAssetsMigrationConfig{
+			Mode:                       *mode,
+			MongoDBURI:                 *mongodbURI,
+			MongoDBHost:                *mongodbHost,
+			MongoDBPort:                *mongodbPort,
+			MongoDBDatabaseCredentials: *mongodbDatabaseCredentials,
+			MongoDBUsername:            *mongodbUsername,
+			MongoDBPassword:            *mongodbPassword,
+			HubDatabase:                *mongodbDestinationDatabase,
+			VaultDatabase:              *mongodbSourceDatabase,
+			VaultMongoDBURI:            *vaultMongodbURI,
+			AssetsAccount:              *assetsAccount,
+			MigrationTimeoutMinutes:    *migrationTimeoutMinutes,
+			ReportFile:                 *reportFile,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "migrate-floor-plan-assets: %v\n", err)
+			os.Exit(actions.FloorPlanAssetsMigrationExitCode(err))
 		}
 	case "audit-legacy-compat":
 		fmt.Println("Running legacy compatibility audit...")

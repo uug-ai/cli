@@ -7,6 +7,7 @@ This repository contains CLI tools for performing specific automations.
 - `audit-legacy-compat`: Auditing legacy data shape compatibility across domains.
 - `migrate-legacy-media`: Backfilling legacy media documents to current media shape.
 - `backfill-device-names`: Backfilling the v2 device display `name` from the agent name and removing the pre-release `agent.cameraName` field.
+- `migrate-floor-plan-assets`: Moving existing floor plan images to the Vault assets account, so Vault's retention no longer deletes them.
 - `organisations-bootstrap`: Bootstrapping Phase 3 organisation identity and memberships in ordered stages.
 - `organisations-authorization-mode`: Development tool: switch a fresh organisation (its owner only) to `rbac` or `shadow` with every built-in role copy and the Owner assignment stored, or back to `legacy`; rerun on an organisation in that mode to store the role copies again.
 - `organisations-backfill`: Auditing canonical organisation ownership before the Phase 4 resource backfill.
@@ -1495,6 +1496,82 @@ go run . -action backfill-device-names \
 ```
 
 Review the counts, then repeat with `-mode live`.
+
+### Migrate floor plan assets
+
+Hub stores the image of a site floor plan in Vault. Images uploaded before an
+install set up the Vault assets account (`kerberosvault.assets` in the hub
+chart, or `VAULT_ASSETS_ACCESS_KEY`/`VAULT_ASSETS_SECRET_KEY` on hub-api) are
+in the user's own storage account, and Vault's retention deletes them with
+that account's recordings. This action moves them to the assets account.
+
+No image data moves: Vault stores a file under its provider's path, not under
+the account. For each floor plan with an image in the user's account
+(`imageAsset.account` empty), the action:
+
+1. finds the image's `media` record in Vault (same `filename` and
+   `provider`). Without one, retention already deleted the image: it is
+   reported as `lost` and left alone;
+2. checks that the image's provider is one of the assets account's providers.
+   If not, it is reported as `otherProvider`: upload the image again on the
+   site to move it;
+3. sets the floor plan's `imageAsset.account` to `assets` in Hub, so hub-api
+   signs and deletes the image with the assets keys. The update only matches
+   while the floor plan still holds the scanned image, so a replace or delete
+   in the meantime wins (`changedMeanwhile`);
+4. gives the image's `media` records in Vault to the assets account, so the
+   retention sweep skips it.
+
+Hub goes first: the assets account uses directory `*`, so hub-api can already
+sign the image before step 4, and the floor plan keeps showing. A floor plan
+already marked `assets` whose `media` record is still in another account only
+gets step 4: re-running finishes a run that stopped between the two writes.
+Floor plans whose image file name doesn't start with `floor-plans/`, or whose
+`imageAsset.account` is neither empty nor `assets`, are never touched.
+
+Before changing anything, the action checks the assets account in Vault's
+`accounts` collection (without reading its keys): it must exist, and every
+account with that name must keep its files, with unlimited retention (Vault
+v1.7.30 and later) or a day limit of at least 3650 days. Accounts defined in
+Vault's environment instead of its database are not supported.
+
+The report printed to stdout (and optionally written to `-report-file`) has
+`floorPlans` (images in Vault), `withoutVaultImage` (map floor plans and images
+kept in the site document, which retention can't delete), `alreadyMoved`,
+`toMove` (of which `toMoveVaultOnly`), `lost`, `otherProvider`,
+`unknownAccount`, `unexpectedFile`, and in `live` mode a `written` block with
+`moved`, `changedMeanwhile` and `errors`. Every floor plan that isn't already
+moved is also logged with its site, floor plan, file and outcome.
+
+#### Command Line Arguments
+
+- `-action`: `migrate-floor-plan-assets`.
+- `-mode`: `dry-run` (default, no writes) or `live`.
+- `-mongodb-uri`, or `-mongodb-host`/`-mongodb-port`/`-mongodb-database-credentials`/`-mongodb-username`/`-mongodb-password`: MongoDB connection.
+- `-mongodb-destination-database`: Hub's database, with the `sites` collection (required).
+- `-mongodb-source-database`: Vault's database, with `media` and `accounts` (required).
+- `-vault-mongodb-uri`: Optional, Vault's MongoDB when it is on another cluster than Hub's.
+- `-assets-account`: The Vault account name of the assets account (required).
+- `-migration-timeout-minutes`: Optional timeout (default `60`, `0` disables).
+- `-report-file`: Optional path for the JSON report.
+
+Exit codes are `0` on success, `1` for operational failures, a refused assets
+account or failed writes (re-run to retry), and `64` for invalid arguments.
+Re-running after a successful run changes nothing.
+
+#### Example
+
+```sh
+go run . -action migrate-floor-plan-assets \
+         -mode dry-run \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database Kerberos \
+         -mongodb-source-database KerberosStorage \
+         -assets-account <assets account>
+```
+
+Review the report, then repeat with `-mode live`. In a cluster, use
+`jobs/migrate-floor-plan-assets-job.yaml`.
 
 ### Generate default labels
 
