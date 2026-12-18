@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: uugai-cli-migrate-floor-plan-assets
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: init-container
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        # A cli release with the migrate-floor-plan-assets action.
+        image: ghcr.io/uug-ai/cli:<version>
+        command: ['/main', '-action', 'migrate-floor-plan-assets',
+          '-mongodb-uri', 'mongodb+srv://<username>:<password>@<host>/<database>?retryWrites=true&w=majority&appName=<appName>',
+          '-mongodb-destination-database', 'Kerberos',        # Hub's database (sites)
+          '-mongodb-source-database', 'KerberosStorage',      # Vault's database (media, accounts)
+          #'-vault-mongodb-uri', 'mongodb+srv://...',         # only when Vault's database is on another cluster
+          '-assets-account', '<name of the Vault assets account>',
+
+          # Preview first; change to live once the report looks right.
+          '-mode', 'dry-run',
+          #'-mode', 'live',
+        ]
+      restartPolicy: Never
