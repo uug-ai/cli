@@ -55,6 +55,7 @@ const (
 	floorPlanAssetsFilePrefix = "floor-plans/"
 
 	floorPlanAssetsSitesCollection    = "sites"
+	floorPlanAssetsUsersCollection    = "users"
 	floorPlanAssetsMediaCollection    = "media"
 	floorPlanAssetsAccountsCollection = "accounts"
 )
@@ -88,6 +89,18 @@ type FloorPlanAssetsMigrationConfig struct {
 	AssetsAccount           string
 	MigrationTimeoutMinutes int
 	ReportFile              string
+
+	// MoveInlineImages also uploads images kept as data URLs in the site
+	// document to the assets account (-move-inline-images). It needs
+	// Vault's API (VaultURL) and the assets account's keys, read from
+	// VAULT_ASSETS_ACCESS_KEY / VAULT_ASSETS_SECRET_KEY like hub-api.
+	MoveInlineImages bool
+	VaultURL         string
+	AssetsAccessKey  string
+	AssetsSecretKey  string
+	// AssetsProvider is VAULT_ASSETS_PROVIDER; empty uses the account's
+	// main provider.
+	AssetsProvider string
 }
 
 type floorPlanAssetsReport struct {
@@ -118,8 +131,15 @@ type floorPlanAssetsReport struct {
 	UnknownAccount int64 `json:"unknownAccount"`
 	// UnexpectedFile counts floor plans whose file name doesn't start with
 	// "floor-plans/"; they are left alone.
-	UnexpectedFile int64                  `json:"unexpectedFile"`
-	Written        *floorPlanAssetsWrites `json:"written,omitempty"`
+	UnexpectedFile int64 `json:"unexpectedFile"`
+	// InlineImages counts floor plans whose image is a data URL in the site
+	// document. They are moved only with -move-inline-images; then
+	// InlineToMove counts the valid ones and InlineInvalid the images
+	// hub-api would refuse too (not PNG or JPEG, over 10 MiB, bad base64).
+	InlineImages  int64                  `json:"inlineImages"`
+	InlineToMove  int64                  `json:"inlineToMove"`
+	InlineInvalid int64                  `json:"inlineInvalid"`
+	Written       *floorPlanAssetsWrites `json:"written,omitempty"`
 }
 
 type floorPlanAssetsWrites struct {
@@ -127,7 +147,12 @@ type floorPlanAssetsWrites struct {
 	// ChangedMeanwhile counts floor plans whose image was replaced or
 	// removed between the scan and the Hub write; nothing was changed.
 	ChangedMeanwhile int64 `json:"changedMeanwhile"`
-	Errors           int64 `json:"errors"`
+	// InlineMoved counts data URL images uploaded to the assets account and
+	// replaced in the site; InlineChangedMeanwhile those whose floor plan
+	// changed before the swap (the upload was removed again).
+	InlineMoved            int64 `json:"inlineMoved"`
+	InlineChangedMeanwhile int64 `json:"inlineChangedMeanwhile"`
+	Errors                 int64 `json:"errors"`
 }
 
 type floorPlanAssetsError struct {
@@ -186,6 +211,19 @@ type floorPlanAssetsHub interface {
 	// still holds the scanned image in the user's account; false when it
 	// no longer does.
 	MarkAssets(ctx context.Context, ref floorPlanAssetRef) (bool, error)
+
+	// CountInlineImages counts floor plans whose image is a data URL,
+	// without loading the images.
+	CountInlineImages(ctx context.Context) (int64, error)
+	// InlineFloorPlans returns those floor plans with their images.
+	InlineFloorPlans(ctx context.Context) ([]floorPlanInlineRef, error)
+	// OwnerScope returns the organisation and project ids hub-api puts in
+	// an image's path for the site's owner.
+	OwnerScope(ctx context.Context, ownerID string) (string, string, error)
+	// ReplaceInlineImage swaps the data URL for the uploaded asset while
+	// the floor plan still holds that exact image; false when it no longer
+	// does.
+	ReplaceInlineImage(ctx context.Context, ref floorPlanInlineRef, asset floorPlanInlineAsset) (bool, error)
 }
 
 type floorPlanAssetsVault interface {
@@ -207,6 +245,10 @@ func normalizeFloorPlanAssetsConfig(config FloorPlanAssetsMigrationConfig) Floor
 	config.VaultDatabase = strings.TrimSpace(config.VaultDatabase)
 	config.AssetsAccount = strings.TrimSpace(config.AssetsAccount)
 	config.ReportFile = strings.TrimSpace(config.ReportFile)
+	config.VaultURL = strings.TrimRight(strings.TrimSpace(config.VaultURL), "/")
+	config.AssetsAccessKey = strings.TrimSpace(config.AssetsAccessKey)
+	config.AssetsSecretKey = strings.TrimSpace(config.AssetsSecretKey)
+	config.AssetsProvider = strings.TrimSpace(config.AssetsProvider)
 	return config
 }
 
@@ -225,6 +267,14 @@ func validateFloorPlanAssetsConfig(config FloorPlanAssetsMigrationConfig) error 
 	}
 	if config.AssetsAccount == "" || strings.HasPrefix(config.AssetsAccount, "-") {
 		return errors.New("provide the Vault assets account name with -assets-account")
+	}
+	if config.MoveInlineImages {
+		if !strings.HasPrefix(config.VaultURL, "http://") && !strings.HasPrefix(config.VaultURL, "https://") {
+			return errors.New("-move-inline-images needs Vault's API URL with -vault-url (e.g. https://vault.example.com/api)")
+		}
+		if config.AssetsAccessKey == "" || config.AssetsSecretKey == "" {
+			return errors.New("-move-inline-images needs the assets account's keys in VAULT_ASSETS_ACCESS_KEY and VAULT_ASSETS_SECRET_KEY")
+		}
 	}
 	return nil
 }
@@ -278,14 +328,22 @@ func MigrateFloorPlanAssets(config FloorPlanAssetsMigrationConfig) error {
 		vaultClient = client
 	}
 
-	hub := mongoFloorPlanAssetsHub{sites: hubClient.Database(config.HubDatabase).Collection(floorPlanAssetsSitesCollection)}
+	hubDB := hubClient.Database(config.HubDatabase)
+	hub := mongoFloorPlanAssetsHub{
+		sites: hubDB.Collection(floorPlanAssetsSitesCollection),
+		users: hubDB.Collection(floorPlanAssetsUsersCollection),
+	}
 	vaultDB := vaultClient.Database(config.VaultDatabase)
 	vault := mongoFloorPlanAssetsVault{
 		media:    vaultDB.Collection(floorPlanAssetsMediaCollection),
 		accounts: vaultDB.Collection(floorPlanAssetsAccountsCollection),
 	}
 
-	report, runErr := runFloorPlanAssetsMigration(ctx, hub, vault, config)
+	var uploader floorPlanAssetsUploader
+	if config.MoveInlineImages {
+		uploader = newVaultFloorPlanAssetsUploader(config)
+	}
+	report, runErr := runFloorPlanAssetsMigration(ctx, hub, vault, uploader, config)
 	report.CompletedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := writeFloorPlanAssetsReport(report, config.ReportFile); err != nil {
 		return &floorPlanAssetsError{code: floorPlanAssetsExitOperational, err: err}
@@ -351,7 +409,10 @@ func planFloorPlanAsset(ref floorPlanAssetRef, owners []string, assetsAccount st
 	return floorPlanAssetsResultMove
 }
 
-func runFloorPlanAssetsMigration(ctx context.Context, hub floorPlanAssetsHub, vault floorPlanAssetsVault, config FloorPlanAssetsMigrationConfig) (floorPlanAssetsReport, error) {
+// runFloorPlanAssetsMigration moves the ownership of images already in
+// Vault, then, with an uploader (-move-inline-images), uploads the images
+// kept as data URLs; without one, it only counts those.
+func runFloorPlanAssetsMigration(ctx context.Context, hub floorPlanAssetsHub, vault floorPlanAssetsVault, uploader floorPlanAssetsUploader, config FloorPlanAssetsMigrationConfig) (floorPlanAssetsReport, error) {
 	live := config.Mode == "live"
 	report := floorPlanAssetsReport{
 		Mode:          config.Mode,
@@ -413,6 +474,10 @@ func runFloorPlanAssetsMigration(ctx context.Context, hub floorPlanAssetsHub, va
 		logFloorPlanAsset(ref, result)
 	}
 
+	if err := runInlineFloorPlanImages(ctx, hub, vault, uploader, config, &report); err != nil {
+		return report, err
+	}
+
 	if live && report.Written.Errors > 0 {
 		return report, fmt.Errorf("%d floor plan(s) failed; re-run to retry", report.Written.Errors)
 	}
@@ -468,6 +533,7 @@ func floorPlanAssetsID(id any) string {
 
 type mongoFloorPlanAssetsHub struct {
 	sites *mongo.Collection
+	users *mongo.Collection
 }
 
 type floorPlanAssetsSite struct {

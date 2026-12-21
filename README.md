@@ -7,7 +7,7 @@ This repository contains CLI tools for performing specific automations.
 - `audit-legacy-compat`: Auditing legacy data shape compatibility across domains.
 - `migrate-legacy-media`: Backfilling legacy media documents to current media shape.
 - `backfill-device-names`: Backfilling the v2 device display `name` from the agent name and removing the pre-release `agent.cameraName` field.
-- `migrate-floor-plan-assets`: Moving existing floor plan images to the Vault assets account, so Vault's retention no longer deletes them.
+- `migrate-floor-plan-assets`: Moving existing floor plan images to the Vault assets account, so Vault's retention no longer deletes them; optionally also uploading images still kept as data URLs in the site document.
 - `organisations-bootstrap`: Bootstrapping Phase 3 organisation identity and memberships in ordered stages.
 - `organisations-authorization-mode`: Development tool: switch a fresh organisation (its owner only) to `rbac` or `shadow` with every built-in role copy and the Owner assignment stored, or back to `legacy`; rerun on an organisation in that mode to store the role copies again.
 - `organisations-backfill`: Auditing canonical organisation ownership before the Phase 4 resource backfill.
@@ -1529,6 +1529,35 @@ gets step 4: re-running finishes a run that stopped between the two writes.
 Floor plans whose image file name doesn't start with `floor-plans/`, or whose
 `imageAsset.account` is neither empty nor `assets`, are never touched.
 
+#### Images kept in the site document
+
+Floor plans saved before Hub stored floor plan images in Vault keep the image
+as a `data:` URL in the site document. Retention can't delete these, but they
+make site documents large. By default the action only counts them
+(`inlineImages`). With `-move-inline-images` it also moves them, the way
+hub-api stores a new upload:
+
+1. it checks each image like hub-api: PNG or JPEG, declared and detected type
+   agree, at most 10 MiB. Others are reported as `inlineInvalid` and left
+   alone;
+2. it uploads the image to the assets account through Vault's API
+   (`-vault-url`), under `floor-plans/<organisation>/<project>/<site>/<floor plan>/`.
+   The organisation and project come from the site's owner, as hub-api
+   resolves them;
+3. it checks in Vault's database that the upload belongs to `-assets-account`.
+   If not, the keys belong to another account: it removes the upload and
+   stops;
+4. it replaces the floor plan's `image` with an `imageAsset` (file, provider,
+   content type, size, SHA-256, account `assets`), only while the floor plan
+   still holds that exact image and no asset. If it changed meanwhile, the
+   upload is removed again (`inlineChangedMeanwhile`).
+
+The assets account's keys come from the environment, with the names hub-api
+uses: `VAULT_ASSETS_ACCESS_KEY`, `VAULT_ASSETS_SECRET_KEY` and optionally
+`VAULT_ASSETS_PROVIDER` (empty: the account's main provider). They never go
+on the command line. A dry run with `-move-inline-images` reads and checks the
+images (`inlineToMove`, `inlineInvalid`) without uploading.
+
 Before changing anything, the action checks the assets account in Vault's
 `accounts` collection (without reading its keys): it must exist, and every
 account with that name must keep its files, with unlimited retention (Vault
@@ -1539,8 +1568,9 @@ The report printed to stdout (and optionally written to `-report-file`) has
 `floorPlans` (images in Vault), `withoutVaultImage` (map floor plans and images
 kept in the site document, which retention can't delete), `alreadyMoved`,
 `toMove` (of which `toMoveVaultOnly`), `lost`, `otherProvider`,
-`unknownAccount`, `unexpectedFile`, and in `live` mode a `written` block with
-`moved`, `changedMeanwhile` and `errors`. Every floor plan that isn't already
+`unknownAccount`, `unexpectedFile`, `inlineImages`, `inlineToMove`,
+`inlineInvalid`, and in `live` mode a `written` block with `moved`,
+`changedMeanwhile`, `inlineMoved`, `inlineChangedMeanwhile` and `errors`. Every floor plan that isn't already
 moved is also logged with its site, floor plan, file and outcome.
 
 #### Command Line Arguments
@@ -1552,6 +1582,8 @@ moved is also logged with its site, floor plan, file and outcome.
 - `-mongodb-source-database`: Vault's database, with `media` and `accounts` (required).
 - `-vault-mongodb-uri`: Optional, Vault's MongoDB when it is on another cluster than Hub's.
 - `-assets-account`: The Vault account name of the assets account (required).
+- `-move-inline-images`: Optional, also move images kept as `data:` URLs in the site document. Needs `-vault-url` and `VAULT_ASSETS_ACCESS_KEY` / `VAULT_ASSETS_SECRET_KEY` (and optionally `VAULT_ASSETS_PROVIDER`) in the environment.
+- `-vault-url`: Vault's API URL, e.g. `https://vault.example.com/api` (with `-move-inline-images`).
 - `-migration-timeout-minutes`: Optional timeout (default `60`, `0` disables).
 - `-report-file`: Optional path for the JSON report.
 
@@ -1570,8 +1602,23 @@ go run . -action migrate-floor-plan-assets \
          -assets-account <assets account>
 ```
 
-Review the report, then repeat with `-mode live`. In a cluster, use
-`jobs/migrate-floor-plan-assets-job.yaml`.
+Review the report, then repeat with `-mode live`. To move the images kept in
+site documents as well:
+
+```sh
+export VAULT_ASSETS_ACCESS_KEY=<assets access key>
+export VAULT_ASSETS_SECRET_KEY=<assets secret key>
+go run . -action migrate-floor-plan-assets \
+         -mode dry-run \
+         -move-inline-images \
+         -vault-url https://<vault>/api \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database Kerberos \
+         -mongodb-source-database KerberosStorage \
+         -assets-account <assets account>
+```
+
+In a cluster, use `jobs/migrate-floor-plan-assets-job.yaml`.
 
 ### Generate default labels
 

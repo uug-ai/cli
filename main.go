@@ -76,6 +76,7 @@ func main() {
 	vaultUrl := flag.String("vault-url", "", "Vault API URL override (e.g. https://vault.example.com/api)")
 	vaultMongodbURI := flag.String("vault-mongodb-uri", "", "MongoDB URI of Vault's database, when it is on another cluster than Hub's (migrate-floor-plan-assets)")
 	assetsAccount := flag.String("assets-account", "", "Vault account name of the Hub assets account (migrate-floor-plan-assets)")
+	moveInlineImages := flag.Bool("move-inline-images", false, "Also upload floor plan images kept as data URLs in the site document to the assets account (migrate-floor-plan-assets; needs -vault-url and VAULT_ASSETS_ACCESS_KEY / VAULT_ASSETS_SECRET_KEY)")
 	username := flag.String("username", "", "Specific username to target")
 	organisationId := flag.String("organisation-id", "", "Specific organisation/user ID to target")
 	authorizationMode := flag.String("authorization-mode", "", "Organisation authorization mode for organisations-authorization-mode: legacy, shadow or rbac")
@@ -375,6 +376,13 @@ func main() {
 			AssetsAccount:              *assetsAccount,
 			MigrationTimeoutMinutes:    *migrationTimeoutMinutes,
 			ReportFile:                 *reportFile,
+			MoveInlineImages:           *moveInlineImages,
+			VaultURL:                   *vaultUrl,
+			// The keys come from the environment, as for hub-api, so they
+			// stay out of the command line.
+			AssetsAccessKey: os.Getenv("VAULT_ASSETS_ACCESS_KEY"),
+			AssetsSecretKey: os.Getenv("VAULT_ASSETS_SECRET_KEY"),
+			AssetsProvider:  os.Getenv("VAULT_ASSETS_PROVIDER"),
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "migrate-floor-plan-assets: %v\n", err)

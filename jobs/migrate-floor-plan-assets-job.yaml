@@ -21,12 +21,24 @@ spec:
             drop: [ALL]
         # A cli release with the migrate-floor-plan-assets action.
         image: ghcr.io/uug-ai/cli:<version>
+        # Only for -move-inline-images: the assets account's keys, e.g. from
+        # the Secret that holds them for hub-api.
+        #env:
+        #- name: VAULT_ASSETS_ACCESS_KEY
+        #  valueFrom: {secretKeyRef: {name: <secret>, key: <access key>}}
+        #- name: VAULT_ASSETS_SECRET_KEY
+        #  valueFrom: {secretKeyRef: {name: <secret>, key: <secret key>}}
         command: ['/main', '-action', 'migrate-floor-plan-assets',
           '-mongodb-uri', 'mongodb+srv://<username>:<password>@<host>/<database>?retryWrites=true&w=majority&appName=<appName>',
           '-mongodb-destination-database', 'Kerberos',        # Hub's database (sites)
           '-mongodb-source-database', 'KerberosStorage',      # Vault's database (media, accounts)
           #'-vault-mongodb-uri', 'mongodb+srv://...',         # only when Vault's database is on another cluster
           '-assets-account', '<name of the Vault assets account>',
+
+          # Also upload images kept as data URLs in site documents
+          # (needs the env above):
+          #'-move-inline-images',
+          #'-vault-url', 'https://<vault>/api',
 
           # Preview first; change to live once the report looks right.
           '-mode', 'dry-run',
