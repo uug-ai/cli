@@ -29,6 +29,64 @@ type fakeFloorPlanAssetsStores struct {
 
 	marks int
 	moves int
+
+	// Data URL floor plans and their owners' scope.
+	inline       []fakeFloorPlanInline
+	scopes       map[string][2]string
+	beforeSwap   func(ref floorPlanInlineRef)
+	swaps        int
+	inlineLoaded bool
+}
+
+type fakeFloorPlanInline struct {
+	ref   floorPlanInlineRef
+	asset *floorPlanInlineAsset
+}
+
+func (f *fakeFloorPlanAssetsStores) CountInlineImages(context.Context) (int64, error) {
+	var n int64
+	for _, plan := range f.inline {
+		if plan.asset == nil {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeFloorPlanAssetsStores) InlineFloorPlans(context.Context) ([]floorPlanInlineRef, error) {
+	f.inlineLoaded = true
+	var refs []floorPlanInlineRef
+	for _, plan := range f.inline {
+		if plan.asset == nil {
+			refs = append(refs, plan.ref)
+		}
+	}
+	return refs, nil
+}
+
+func (f *fakeFloorPlanAssetsStores) OwnerScope(_ context.Context, ownerID string) (string, string, error) {
+	scope, ok := f.scopes[ownerID]
+	if !ok {
+		return "", "", errors.New("no such user")
+	}
+	return scope[0], scope[1], nil
+}
+
+func (f *fakeFloorPlanAssetsStores) ReplaceInlineImage(_ context.Context, ref floorPlanInlineRef, asset floorPlanInlineAsset) (bool, error) {
+	if f.beforeSwap != nil {
+		f.beforeSwap(ref)
+	}
+	for i := range f.inline {
+		plan := &f.inline[i]
+		if plan.ref.SiteID == ref.SiteID && plan.ref.FloorPlanID == ref.FloorPlanID && plan.ref.Image == ref.Image && plan.asset == nil {
+			stored := asset
+			plan.asset = &stored
+			plan.ref.Image = ""
+			f.swaps++
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (f *fakeFloorPlanAssetsStores) FloorPlans(context.Context) ([]floorPlanAssetRef, int64, error) {
@@ -150,7 +208,7 @@ func floorPlanAssetsTestConfig(mode string) FloorPlanAssetsMigrationConfig {
 
 func TestFloorPlanAssetsDryRunChangesNothing(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("dry-run"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("dry-run"))
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -168,7 +226,7 @@ func TestFloorPlanAssetsDryRunChangesNothing(t *testing.T) {
 
 func TestFloorPlanAssetsLiveMovesAndRepairs(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -205,11 +263,11 @@ func TestFloorPlanAssetsLiveMovesAndRepairs(t *testing.T) {
 
 func TestFloorPlanAssetsSecondRunChangesNothing(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
-	if _, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live")); err != nil {
+	if _, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live")); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
 	marks, moves := stores.marks, stores.moves
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err != nil {
 		t.Fatalf("second run: %v", err)
 	}
@@ -229,7 +287,7 @@ func TestFloorPlanAssetsImageReplacedMeanwhile(t *testing.T) {
 		stores.floorPlans[0].File = floorPlanFile("replacement")
 		stores.floorPlans[0].Account = "assets"
 	}
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -248,7 +306,7 @@ func TestFloorPlanAssetsVaultFailureIsRepairedOnRerun(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
 	stores.floorPlans = stores.floorPlans[:1]
 	stores.moveErr = errors.New("connection reset")
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err == nil || !strings.Contains(err.Error(), "re-run") {
 		t.Fatalf("err = %v, want a re-run hint", err)
 	}
@@ -257,7 +315,7 @@ func TestFloorPlanAssetsVaultFailureIsRepairedOnRerun(t *testing.T) {
 	}
 
 	stores.moveErr = nil
-	report, err = runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err = runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err != nil {
 		t.Fatalf("re-run: %v", err)
 	}
@@ -273,7 +331,7 @@ func TestFloorPlanAssetsHubFailureLeavesVaultAlone(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
 	stores.floorPlans = stores.floorPlans[:1]
 	stores.markErr = errors.New("not primary")
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -295,7 +353,7 @@ func TestFloorPlanAssetsRefusesAccountThatDeletes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			stores := newFloorPlanAssetsFixture()
 			stores.accounts = accounts
-			if _, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live")); err == nil {
+			if _, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live")); err == nil {
 				t.Fatal("want an error")
 			}
 			if stores.marks != 0 || stores.moves != 0 {
@@ -308,7 +366,7 @@ func TestFloorPlanAssetsRefusesAccountThatDeletes(t *testing.T) {
 func TestFloorPlanAssetsAcceptsLongDayLimit(t *testing.T) {
 	stores := newFloorPlanAssetsFixture()
 	stores.accounts = []floorPlanAssetsVaultAccount{{Name: testAssetsAccount, Provider: "provider-a", SecondaryProviders: []string{"provider-b"}, Limit: "36500", Directory: "*"}}
-	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, floorPlanAssetsTestConfig("live"))
+	report, err := runFloorPlanAssetsMigration(context.Background(), stores, stores, nil, floorPlanAssetsTestConfig("live"))
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
