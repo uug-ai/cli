@@ -21,6 +21,7 @@ func promptAction() string {
 		"projects-bootstrap",
 		"migrate-legacy-media",
 		"backfill-device-names",
+		"backfill-project-channels",
 		"migrate-floor-plan-assets",
 		"audit-legacy-compat",
 		"generate-default-labels",
@@ -137,8 +138,9 @@ func main() {
 	restart := flag.Bool("restart", false, "Restart the matching migration checkpoint")
 	stopOnConflict := flag.Bool("stop-on-conflict", false, "Stop after the first tenant conflict")
 	reportFile := flag.String("report-file", "", "Optional path for the JSON migration report")
-	stage := flag.String("stage", "", "Organisations bootstrap stage: owners, sub-users, or verify")
+	stage := flag.String("stage", "", "Organisations bootstrap stage: owners, sub-users, or verify; backfill-project-channels stage: channels, alerts, or verify")
 	bootstrapBatchSize := flag.Int("bootstrap-batch-size", 500, "Source cursor batch size for organisations-bootstrap")
+	disabledProviders := flag.String("disabled-providers", "skip", "Alerts that deliver through a switched-off provider in backfill-project-channels: skip (leave on the legacy path), stop (convert, no longer sends there) or keep (convert, keeps sending)")
 	legacyOrganisationPolicy := flag.String("legacy-org-policy", "report", "Legacy organisation policy for organisations-bootstrap: report or archive-delete")
 
 	legacyDomain := flag.String("domain", "", "Legacy login domain for organisations-domain-slugs (optional; with -organisation-id, gives a shared domain to that organisation)")
@@ -360,6 +362,27 @@ func main() {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "backfill-device-names: %v\n", err)
 			os.Exit(actions.DeviceNamesBackfillExitCode(err))
+		}
+	case "backfill-project-channels":
+		err := actions.BackfillProjectChannels(actions.ProjectChannelsBackfillConfig{
+			Mode:                       *mode,
+			Stage:                      *stage,
+			DisabledProviders:          *disabledProviders,
+			OrganisationID:             *organisationId,
+			MongoDBURI:                 *mongodbURI,
+			MongoDBHost:                *mongodbHost,
+			MongoDBPort:                *mongodbPort,
+			MongoDBSourceDatabase:      *mongodbSourceDatabase,
+			MongoDBDestinationDatabase: *mongodbDestinationDatabase,
+			MongoDBDatabaseCredentials: *mongodbDatabaseCredentials,
+			MongoDBUsername:            *mongodbUsername,
+			MongoDBPassword:            *mongodbPassword,
+			MigrationTimeoutMinutes:    *migrationTimeoutMinutes,
+			ReportFile:                 *reportFile,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "backfill-project-channels: %v\n", err)
+			os.Exit(actions.ProjectChannelsBackfillExitCode(err))
 		}
 	case "migrate-floor-plan-assets":
 		err := actions.MigrateFloorPlanAssets(actions.FloorPlanAssetsMigrationConfig{

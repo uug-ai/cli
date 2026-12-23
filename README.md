@@ -7,6 +7,7 @@ This repository contains CLI tools for performing specific automations.
 - `audit-legacy-compat`: Auditing legacy data shape compatibility across domains.
 - `migrate-legacy-media`: Backfilling legacy media documents to current media shape.
 - `backfill-device-names`: Backfilling the v2 device display `name` from the agent name and removing the pre-release `agent.cameraName` field.
+- `backfill-project-channels`: Moving the legacy notification channels and the alerts that use them to project channels.
 - `migrate-floor-plan-assets`: Moving existing floor plan images to the Vault assets account, so Vault's retention no longer deletes them; optionally also uploading images still kept as data URLs in the site document.
 - `organisations-bootstrap`: Bootstrapping Phase 3 organisation identity and memberships in ordered stages.
 - `organisations-authorization-mode`: Development tool: switch a fresh organisation (its owner only) to `rbac` or `shadow` with every built-in role copy and the Owner assignment stored, or back to `legacy`; rerun on an organisation in that mode to store the role copies again.
@@ -1496,6 +1497,70 @@ go run . -action backfill-device-names \
 ```
 
 Review the counts, then repeat with `-mode live`.
+
+### Backfill project channels
+
+Moves the legacy notification channels (`users.channels` and the addresses or
+keys stored on custom alerts) to the project-scoped `channels` collection, and
+points existing custom alerts at them through `channelIds`. It has three
+stages, set with `-stage`:
+
+1. `channels` inserts each organisation's configured providers as channels in
+   its default project. Existing channels are never changed.
+2. `alerts` gives each custom alert without `channelIds` the channels it sends
+   through today. An alert's own address or key becomes a channel of that alert.
+   An "all channels" alert gets a list, because in the new model "all" also
+   covers channels made for other alerts. An alert outside the default project
+   gets a copy of the provider in its own project.
+3. `verify` compares where every converted alert sends with where the legacy
+   path would send. It never writes. Alerts whose channels were picked in the
+   alert editor are counted apart, as they may differ on purpose. An alert whose
+   member picked only migrated channels, or none, cannot be told apart from a
+   converted one, so it is listed as a difference to check by hand.
+
+An alert is only converted when its destinations stay the same, and only while
+it is unchanged since it was read. Other alerts keep using the legacy path and
+are listed in the report under `leftOnLegacy` and `details`. All stages can be
+run again.
+
+Custom alerts deliver through a provider the owner switched off; a project
+channel that is off never delivers. `-disabled-providers` decides what happens
+to such alerts: `skip` leaves them on the legacy path (default), `stop` converts
+them and they no longer send there, `keep` converts them with an enabled channel
+of their own.
+
+`startsSendingWithoutNotifyAll` counts alerts using a type the legacy pipeline
+only sends with `NOTIFY_ALL_CHANNEL_TYPES=true`. Project channels always send
+every type, so without that setting these alerts start sending once converted.
+
+Run `check-indexes` for the `channels` collection first: its unique index keeps
+the Hub API and this action from creating the same channel twice.
+
+#### Command Line Arguments
+
+- `-action`: `backfill-project-channels`.
+- `-stage`: `channels`, `alerts` or `verify` (required).
+- `-mode`: `dry-run` (default, no writes) or `live`.
+- `-disabled-providers`: `skip` (default), `stop` or `keep`.
+- `-organisation-id`: Optional, only this organisation.
+- `-mongodb-uri`, or the separate `-mongodb-*` connection arguments.
+- `-mongodb-destination-database` (or `-mongodb-source-database`): Hub database name (required).
+- `-migration-timeout-minutes`: Optional timeout (default `60`, `0` disables).
+- `-report-file`: Optional path for the JSON report. It holds counts, ids and channel types, never addresses, keys or titles.
+
+Exit codes are `0` on success, `1` for operational failures or failed writes
+(re-run to retry), `2` when `verify` finds an alert that sends elsewhere, and
+`64` for invalid arguments.
+
+#### Example
+
+```sh
+go run . -action backfill-project-channels \
+         -stage alerts \
+         -mode dry-run \
+         -mongodb-uri "mongodb://<host>" \
+         -mongodb-destination-database <database>
+```
 
 ### Migrate floor plan assets
 

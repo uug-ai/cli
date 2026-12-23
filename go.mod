@@ -8,7 +8,7 @@ require (
 	github.com/gosuri/uiprogress v0.0.1
 	github.com/rabbitmq/amqp091-go v1.16.0
 	github.com/uug-ai/ingest v1.0.10
-	github.com/uug-ai/models v1.7.114
+	github.com/uug-ai/models v1.7.170
 	github.com/uug-ai/queue v1.4.4
 	github.com/uug-ai/trace v1.1.0
 	go.mongodb.org/mongo-driver v1.17.9
@@ -72,4 +72,5 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/grpc v1.84.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
