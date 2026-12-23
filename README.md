@@ -1518,6 +1518,9 @@ stages, set with `-stage`:
    member picked only migrated channels, or none, cannot be told apart from a
    converted one, so it is listed as a difference to check by hand.
 
+Owner accounts without an `organisation` document yet (before
+`organisations-bootstrap`) are included: their account id is the organisation id.
+
 An alert is only converted when its destinations stay the same, and only while
 it is unchanged since it was read. Other alerts keep using the legacy path and
 are listed in the report under `leftOnLegacy` and `details`. All stages can be

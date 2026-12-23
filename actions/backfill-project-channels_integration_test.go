@@ -48,6 +48,11 @@ func TestProjectChannelsBackfillAgainstMongo(t *testing.T) {
 		must(db.Collection("organisation").InsertOne(ctx, bson.M{"_id": id}))
 		must(db.Collection("users").InsertOne(ctx, bson.M{"_id": id, "channels": projectChannelsTestLegacy()}))
 	}
+	// An owner from before organisations-bootstrap has no organisation document.
+	legacyOwner := primitive.NewObjectID()
+	must(db.Collection("users").InsertOne(ctx, bson.M{"_id": legacyOwner, "role": "owner", "organisationId": legacyOwner.Hex(), "channels": projectChannelsTestLegacy()}))
+	// An owner role inside someone else's organisation is not an organisation.
+	must(db.Collection("users").InsertOne(ctx, bson.M{"_id": primitive.NewObjectID(), "role": "owner", "organisationId": organisationID.Hex(), "channels": projectChannelsTestLegacy()}))
 	// A member's own channels are not used by anything.
 	must(db.Collection("users").InsertOne(ctx, bson.M{"_id": member, "channels": projectChannelsTestLegacy()}))
 	must(db.Collection("channels").InsertOne(ctx, models.Channel{
@@ -75,6 +80,8 @@ func TestProjectChannelsBackfillAgainstMongo(t *testing.T) {
 	insert("picked", bson.M{"organisationId": org, "channelsList": bson.A{"email"}, "channelIds": bson.A{}})
 	insert("orphan", bson.M{"channelsList": bson.A{"email"}})
 	insert("other", bson.M{"organisationId": otherOrganisationID.Hex(), "channelsList": bson.A{"email"}})
+
+	insert("legacy owner", bson.M{"master_user_id": legacyOwner.Hex(), "channelsList": bson.A{"email"}})
 
 	run := func(stage, mode, policy, organisation string) projectChannelsReport {
 		t.Helper()
@@ -112,8 +119,8 @@ func TestProjectChannelsBackfillAgainstMongo(t *testing.T) {
 	if count("channels", bson.M{"organisationId": otherOrganisationID.Hex()}) != 0 {
 		t.Fatal("wrote outside -organisation-id")
 	}
-	if written := run("channels", "live", "skip", "").Written; written.Channels != 5 || written.Errors != 0 {
-		t.Fatalf("second run = %+v, want only the other organisation", written)
+	if written := run("channels", "live", "skip", "").Written; written.Channels != 10 || written.Errors != 0 {
+		t.Fatalf("second run = %+v, want only the other two organisations", written)
 	}
 
 	first := run("alerts", "live", "skip", "")
@@ -132,6 +139,9 @@ func TestProjectChannelsBackfillAgainstMongo(t *testing.T) {
 	}
 	if got := alert("picked").ChannelIds; got == nil || len(*got) != 0 {
 		t.Fatalf("picked selection changed: %v", got)
+	}
+	if alert("legacy owner").ChannelIds == nil {
+		t.Fatal("an owner without an organisation document was skipped")
 	}
 	if again := run("alerts", "live", "skip", "").Written; again.Alerts != 0 || again.Channels != 0 {
 		t.Fatalf("a second run wrote %+v", again)

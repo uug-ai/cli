@@ -274,6 +274,7 @@ func runProjectChannelsBackfill(ctx context.Context, db *mongo.Database, config 
 
 // projectChannelsState is everything a run reads.
 type projectChannelsState struct {
+	// organisations holds organisation documents and owners without one.
 	organisations map[primitive.ObjectID]struct{}
 	// legacy is users.channels of the user document whose _id is the
 	// organisation id, which is the one the Hub API and the pipeline use.
@@ -282,6 +283,32 @@ type projectChannelsState struct {
 	// migrated indexes channels by organisation, source and legacy key.
 	migrated map[string]models.Channel
 	alerts   []projectChannelsAlert
+}
+
+type projectChannelsUser struct {
+	ID             primitive.ObjectID `bson:"_id"`
+	Channels       *models.Channels   `bson:"channels"`
+	Role           any                `bson:"role"`
+	OrganisationID any                `bson:"organisationId"`
+}
+
+// ownsImplicitOrganisation reports whether the account is an owner from before
+// organisations-bootstrap. It has no organisation document, but the Hub API and
+// the pipeline already use its _id as the organisation id. An account that
+// belongs to another organisation is not one.
+func (u projectChannelsUser) ownsImplicitOrganisation() bool {
+	if u.Role != "owner" {
+		return false
+	}
+	switch id := u.OrganisationID.(type) {
+	case nil:
+		return true
+	case string:
+		return id == "" || id == u.ID.Hex()
+	case primitive.ObjectID:
+		return id == u.ID
+	}
+	return false
 }
 
 type projectChannelsAlert struct {
@@ -321,20 +348,23 @@ func loadProjectChannelsState(ctx context.Context, db *mongo.Database, organisat
 		state.organisations[organisation.ID] = struct{}{}
 	}
 
-	userFilter := bson.M{"channels": bson.M{"$type": "object"}}
+	userFilter := bson.M{"$or": bson.A{
+		bson.M{"channels": bson.M{"$type": "object"}},
+		bson.M{"role": "owner"},
+	}}
 	if !scope.IsZero() {
 		userFilter["_id"] = scope
 	}
-	var users []struct {
-		ID       primitive.ObjectID `bson:"_id"`
-		Channels models.Channels    `bson:"channels"`
-	}
-	if err := findAll(ctx, db.Collection("users"), userFilter, bson.M{"channels": 1}, &users); err != nil {
+	var users []projectChannelsUser
+	if err := findAll(ctx, db.Collection("users"), userFilter, bson.M{"channels": 1, "role": 1, "organisationId": 1}, &users); err != nil {
 		return nil, err
 	}
 	for _, user := range users {
-		if _, ok := state.organisations[user.ID]; ok {
-			state.legacy[user.ID] = user.Channels
+		if user.ownsImplicitOrganisation() {
+			state.organisations[user.ID] = struct{}{}
+		}
+		if _, ok := state.organisations[user.ID]; ok && user.Channels != nil {
+			state.legacy[user.ID] = *user.Channels
 		}
 	}
 
